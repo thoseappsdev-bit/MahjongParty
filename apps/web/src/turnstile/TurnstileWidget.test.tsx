@@ -22,7 +22,7 @@ describe("TurnstileWidget", () => {
     expect(markup).toContain('role="group"');
     expect(markup).toContain('aria-label="Security verification"');
     expect(markup).toContain("width:150px");
-    expect(markup).toContain("min-height:140px");
+    expect(markup).toContain("min-height:0");
     expect(markup).not.toContain('data-action="room_create"');
   });
 

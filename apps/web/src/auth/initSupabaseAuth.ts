@@ -31,17 +31,18 @@ function emitProfile(profile: AuthProfile | null) {
  */
 export async function initSupabaseAuth(
   onProfileChange?: (profile: AuthProfile | null) => void,
+  captchaToken?: string,
 ): Promise<{ userId: string | null; profile: AuthProfile | null; error?: string }> {
   profileListener = onProfileChange ?? null;
-  if (started) {
-    return { userId: activeProfile?.userId ?? null, profile: activeProfile };
+  if (started && activeProfile) {
+    return { userId: activeProfile.userId, profile: activeProfile };
   }
   const client = await loadSupabaseClient();
   if (!client) {
     return { userId: null, profile: null, error: "Supabase env not configured" };
   }
-  started = true;
-  const result = await startSupabaseAuth(client as unknown as AuthClientLike, setAuthTokenProvider, emitProfile);
+  const result = await startSupabaseAuth(client as unknown as AuthClientLike, setAuthTokenProvider, emitProfile, captchaToken);
+  started = Boolean(result.profile);
   activeProfile = result.profile;
   activeUnsubscribe = result.unsubscribe;
   return { userId: result.userId, profile: result.profile, error: result.error };
@@ -78,12 +79,13 @@ export async function signOutSupabaseSession(): Promise<{ ok: boolean; error?: s
 
 export async function restartSupabaseGuest(
   onProfileChange?: (profile: AuthProfile | null) => void,
+  captchaToken?: string,
 ): Promise<{ userId: string | null; profile: AuthProfile | null; error?: string }> {
   const signOutResult = await signOutSupabaseSession();
   if (!signOutResult.ok) {
     return { userId: null, profile: null, error: signOutResult.error };
   }
-  return initSupabaseAuth(onProfileChange);
+  return initSupabaseAuth(onProfileChange, captchaToken);
 }
 
 export type { AuthProfile };

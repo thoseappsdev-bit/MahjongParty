@@ -12,6 +12,7 @@ export interface TurnstileRenderOptions {
   sitekey: string;
   action: TurnstileAction;
   size: "compact";
+  appearance: "interaction-only";
   callback: (token: string) => void;
   "expired-callback": () => void;
   "error-callback": () => void;
@@ -58,6 +59,7 @@ export function createTurnstileRenderOptions(
     sitekey: siteKey,
     action,
     size: "compact",
+    appearance: "interaction-only",
     callback: onToken,
     "expired-callback": () => onToken(null),
     "error-callback": () => onToken(null),

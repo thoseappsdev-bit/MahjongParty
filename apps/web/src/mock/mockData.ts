@@ -22,8 +22,8 @@ export const profile: Profile = {
 };
 
 export const wallet: Wallet = {
-  coins: 128_400,
-  gems: 540,
+  coins: 0,
+  gems: 0,
 };
 
 export const defaultTableConfig: TableConfig = {
@@ -233,7 +233,7 @@ export const dailyRewards: DailyReward[] = [
     id: "daily-login",
     title: "Daily Login",
     detail: "Day 3 streak",
-    rewardCoins: 8_000,
+    rewardCoins: 800,
     rewardGems: 0,
     claimed: false,
   },

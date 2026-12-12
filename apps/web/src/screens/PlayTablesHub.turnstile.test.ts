@@ -9,5 +9,8 @@ describe("PlayTablesHub Turnstile gate", () => {
     expect(source).toContain('action="room_create"');
     expect(source).toContain("turnstileToken");
     expect(source).toContain("consumeTurnstileToken");
+    expect(source).toContain("quickConfig");
+    expect(source).toContain("onFriendHost(safeName, token, quickConfig)");
+    expect(source).toContain("onDiscordRoom(safeName, token, quickConfig)");
   });
 });

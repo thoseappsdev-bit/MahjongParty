@@ -3,11 +3,20 @@ import { authHeaders } from "../auth/authToken";
 
 type FetchLike = typeof fetch;
 
+export interface MonetizationStatus {
+  telegramStars: boolean;
+  discordSkus: boolean;
+  stripeCheckout: boolean;
+  rewardedAds: boolean;
+  enabledGemProviders: string[];
+}
+
 export interface CatalogResponse {
   gemPacks: CatalogItem[];
   coinPacks: CatalogItem[];
   cosmetics: CatalogItem[];
   offers: unknown[];
+  monetization?: MonetizationStatus;
 }
 
 export interface MutationResponse {
@@ -56,6 +65,26 @@ export async function getCatalog(apiBase: string, fetchImpl: FetchLike = fetch):
   return request<CatalogResponse>(apiBase, "/api/economy/catalog", null, undefined, fetchImpl);
 }
 
+export interface TelegramInvoiceResponse {
+  invoiceLink: string;
+  packId: string;
+  provider: "telegram-stars";
+}
+
+export function createTelegramStarsInvoice(
+  apiBase: string,
+  userId: string,
+  packId: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<TelegramInvoiceResponse> {
+  return request<TelegramInvoiceResponse>(
+    apiBase,
+    "/api/economy/purchase/telegram-stars/invoice",
+    userId,
+    { userId, packId },
+    fetchImpl,
+  );
+}
 export function buyCatalogItem(
   apiBase: string,
   userId: string,
@@ -68,7 +97,7 @@ export function buyCatalogItem(
 export function claimDailyReward(
   apiBase: string,
   userId: string,
-  turnstileToken: string,
+  turnstileToken = "",
   fetchImpl: FetchLike = fetch,
 ): Promise<DailyClaimResponse> {
   return request<DailyClaimResponse>(
@@ -88,7 +117,7 @@ export function rewardAd(apiBase: string, userId: string, fetchImpl: FetchLike =
 export function spinWheel(
   apiBase: string,
   userId: string,
-  turnstileToken: string,
+  turnstileToken = "",
   fetchImpl: FetchLike = fetch,
 ): Promise<SpinWheelResponse> {
   return request<SpinWheelResponse>(apiBase, "/api/economy/spin", userId, { userId }, fetchImpl, turnstileToken);
@@ -112,7 +141,7 @@ export function claimMission(
   apiBase: string,
   userId: string,
   missionId: string,
-  turnstileToken: string,
+  turnstileToken = "",
   fetchImpl: FetchLike = fetch,
 ): Promise<MissionClaimResponse> {
   return request<MissionClaimResponse>(

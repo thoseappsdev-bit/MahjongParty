@@ -1,4 +1,4 @@
-﻿import { Button, Panel } from "@mahjong/ui";
+import { Button, Panel } from "@mahjong/ui";
 import { formatT, t } from "@mahjong/i18n";
 import type { DailyMission, DailyReward, DailyStreakDay, LocaleCode } from "@mahjong/shared-types";
 import { Coins, Gift, Sparkles, type LucideIcon } from "lucide-react";
@@ -51,6 +51,11 @@ export function DailyRewards({
   onMissionClaim,
   onSpin,
   onRewardAd,
+  onSaveGuestRewards,
+  onDismissGuestSavePrompt,
+  showGuestSavePrompt,
+  authPending,
+  authWarning,
 }: {
   bonusClaims: number;
   dailyClaimed: boolean;
@@ -62,7 +67,12 @@ export function DailyRewards({
   onClaim: (rewardId: string, turnstileToken: string) => void;
   onMissionClaim: (missionId: string, turnstileToken: string) => void;
   onSpin: (turnstileToken: string) => Promise<void>;
-  onRewardAd: () => Promise<void>;
+  onRewardAd: (turnstileToken: string) => Promise<void>;
+  onSaveGuestRewards: () => void;
+  onDismissGuestSavePrompt: () => void;
+  showGuestSavePrompt: boolean;
+  authPending: boolean;
+  authWarning: string | null;
 }) {
   const dailyReward = rewards.find((reward) => reward.id === "daily-login") ?? rewards[0];
   const bonusCap = 3;
@@ -71,7 +81,7 @@ export function DailyRewards({
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [spinState, setSpinState] = useState<"idle" | "spinning">("idle");
   const [bonusState, setBonusState] = useState<"idle" | "claiming">("idle");
-  const economyMutationBlocked = Boolean(turnstileSiteKey && !turnstileToken);
+  const economyMutationBlocked = Boolean(authPending || (turnstileSiteKey && !turnstileToken));
 
   function consumeTurnstileToken(): string | null {
     if (economyMutationBlocked) return null;
@@ -104,10 +114,12 @@ export function DailyRewards({
   }
 
   async function claimBonus() {
+    const token = consumeTurnstileToken();
+    if (token === null) return;
     setBonusState("claiming");
     try {
       await wait(650);
-      await onRewardAd();
+      await onRewardAd(token);
     } finally {
       setBonusState("idle");
     }
@@ -134,6 +146,31 @@ export function DailyRewards({
         </div>
       ) : null}
 
+      {authWarning ? (
+        <Panel className="guest-save-panel auth-warning-panel">
+          <div>
+            <strong>{t(locale, "daily.authWarningTitle")}</strong>
+            <p>{authWarning}</p>
+          </div>
+          <div className="guest-save-actions">
+            <Button tone="primary" onClick={onSaveGuestRewards}>{t(locale, "daily.guestSaveAction")}</Button>
+          </div>
+        </Panel>
+      ) : null}
+
+      {showGuestSavePrompt ? (
+        <Panel className="guest-save-panel">
+          <div>
+            <strong>{t(locale, "daily.guestSaveTitle")}</strong>
+            <p>{t(locale, "daily.guestSaveBody")}</p>
+          </div>
+          <div className="guest-save-actions">
+            <Button tone="primary" onClick={onSaveGuestRewards}>{t(locale, "daily.guestSaveAction")}</Button>
+            <Button tone="ghost" onClick={onDismissGuestSavePrompt}>{t(locale, "common.dismiss")}</Button>
+          </div>
+        </Panel>
+      ) : null}
+
       <div className="daily-actions">
         <Panel className="daily-card">
           <DailyCardHeader icon={Gift} title={dailyReward.title} detail={dailyReward.detail} />
@@ -150,9 +187,8 @@ export function DailyRewards({
           <SpinWheelPreview spinning={spinState === "spinning"} />
           <p>{t(locale, "daily.spinDetail")}</p>
           <div className="odds-list" aria-label={t(locale, "daily.odds")}>
-            <span>Coins 72%</span>
-            <span>Gems 18%</span>
-            <span>Cosmetic fragment 10%</span>
+            <span>Coins 80%</span>
+            <span>Gems 20%</span>
           </div>
           <Button disabled={spinUsed || economyMutationBlocked || spinState === "spinning"} tone="secondary" onClick={spin}>
             {spinUsed ? t(locale, "common.claimed") : t(locale, "daily.spin")}
@@ -166,7 +202,7 @@ export function DailyRewards({
           />
           <p>{t(locale, "daily.adDetail")}</p>
           {bonusState === "claiming" ? <div className="bonus-progress" aria-live="polite">{t(locale, "daily.bonusProgress")}</div> : null}
-          <Button disabled={bonusUsed || bonusState === "claiming"} tone="ghost" onClick={claimBonus}>
+          <Button disabled={bonusUsed || economyMutationBlocked || bonusState === "claiming"} tone="ghost" onClick={claimBonus}>
             {bonusState === "claiming" ? t(locale, "daily.bonusProgress") : t(locale, "daily.watchAd")}
           </Button>
         </Panel>

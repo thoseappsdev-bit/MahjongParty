@@ -14,7 +14,7 @@ describe("production table flow boundaries", () => {
     const source = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
 
     expect(source).toContain("useState(catalog)");
-    expect(source).toContain("purchasesEnabled={false}");
+    expect(source).toContain("purchasesEnabled={monetization.enabledGemProviders.length > 0}");
     expect(source).toContain("if (!authProfile) {");
     expect(source).toContain("getBackendWallet(lanApiBase, authProfile.userId)");
     expect(source).toContain("getDailyMissionsFromBackend(lanApiBase, authProfile.userId)");

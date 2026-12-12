@@ -51,6 +51,8 @@ import { loadStoredWallet, saveStoredWallet } from "./walletStorage";
 import { loadOrCreatePlayerId } from "./playerIdentityStorage";
 import {
   buyCatalogItem as buyCatalogItemFromBackend,
+  createTelegramStarsInvoice,
+  type MonetizationStatus,
 
   claimDailyReward as claimDailyRewardFromBackend,
   claimMission as claimMissionFromBackend,
@@ -76,6 +78,7 @@ import {
 } from "./lan/lanClient";
 import { connectRoomSocket, type RoomSocket } from "./lan/roomSocket";
 import { authRedirectUrl } from "./auth/authRedirect";
+import { getAuthToken } from "./auth/authToken";
 import {
   initSupabaseAuth,
   restartSupabaseGuest,
@@ -92,6 +95,7 @@ import {
 } from "./discord/discordActivity";
 import {
   connectTelegramMiniApp,
+  openTelegramInvoice,
   telegramMiniAppUnavailable,
   type TelegramMiniAppState,
 } from "./telegram/telegramMiniApp";
@@ -113,6 +117,14 @@ const Shop = lazy(() => import("./screens/Shop").then((module) => ({ default: mo
 const DailyRewards = lazy(() => import("./screens/DailyRewards").then((module) => ({ default: module.DailyRewards })));
 const Settings = lazy(() => import("./screens/Settings").then((module) => ({ default: module.Settings })));
 const AuditReplayViewer = lazy(() => import("./screens/AuditReplayViewer").then((module) => ({ default: module.AuditReplayViewer })));
+const defaultMonetizationStatus: MonetizationStatus = {
+  telegramStars: false,
+  discordSkus: false,
+  stripeCheckout: false,
+  rewardedAds: false,
+  enabledGemProviders: [],
+};
+
 const navItems: Array<{ route: Route; labelKey: string }> = [
   { route: "home", labelKey: "nav.lobby" },
   { route: "play", labelKey: "nav.tables" },
@@ -123,11 +135,11 @@ const navItems: Array<{ route: Route; labelKey: string }> = [
 
 export function App() {
   const [route, setRoute] = useState<Route>("home");
-  const [wallet, setWallet] = useState<Wallet>(() =>
-    typeof window === "undefined" ? initialWallet : loadStoredWallet(window.localStorage) ?? initialWallet,
-  );
   const [localPlayerId] = useState(() =>
     typeof window === "undefined" ? profile.userId : loadOrCreatePlayerId(window.localStorage),
+  );
+  const [wallet, setWallet] = useState<Wallet>(() =>
+    typeof window === "undefined" ? initialWallet : loadStoredWallet(window.localStorage, localPlayerId) ?? initialWallet,
   );
   // Once Supabase auth resolves, the authenticated profile is the real identity
   // (the server derives it from the verified JWT). Until then we use the local id.
@@ -154,7 +166,9 @@ export function App() {
   const [dailyClaimed, setDailyClaimed] = useState(false);
   const [dailyBonusClaims, setDailyBonusClaims] = useState(0);
   const [dailySpinUsed, setDailySpinUsed] = useState(false);
+  const [showGuestRewardPrompt, setShowGuestRewardPrompt] = useState(false);
   const [shopCatalog, setShopCatalog] = useState(catalog);
+  const [monetization, setMonetization] = useState<MonetizationStatus>(defaultMonetizationStatus);
   const [toast, setToast] = useState<string | null>(null);
   const [lanApiBase] = useState(() => defaultLanApiBase());
   const [lanSession, setLanSession] = useState<LanSession | null>(null);
@@ -298,8 +312,8 @@ export function App() {
       return;
     }
 
-    saveStoredWallet(window.localStorage, wallet);
-  }, [wallet]);
+    saveStoredWallet(window.localStorage, wallet, playerId);
+  }, [playerId, wallet]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -438,7 +452,9 @@ export function App() {
     getBackendCatalog(lanApiBase)
       .then((items) => {
         const disabledGemPacks = catalog.filter((item) => item.kind === "gem-pack");
-        setShopCatalog([...disabledGemPacks, ...items.gemPacks, ...items.coinPacks, ...items.cosmetics]);
+        const visibleGemPacks = items.gemPacks.length > 0 ? items.gemPacks : disabledGemPacks;
+        setMonetization(items.monetization ?? defaultMonetizationStatus);
+        setShopCatalog([...visibleGemPacks, ...items.coinPacks, ...items.cosmetics]);
       })
       .catch(() => undefined);
   }, [lanApiBase]);
@@ -538,6 +554,56 @@ export function App() {
     window.setTimeout(() => setToast(null), 2200);
   }
 
+  function onlineRoomAuthMessage(): string | null {
+    if (getAuthToken()) return null;
+    if (authStatus === "checking") return "Account session is still starting. Please wait a moment, then try again.";
+    return authError ?? "Create or restore an account session before joining online rooms.";
+  }
+
+  async function ensureOnlineRoomAuth(turnstileToken?: string): Promise<boolean> {
+    if (getAuthToken()) return true;
+    if (authStatus === "checking") {
+      showToast("Account session is still starting. Please wait a moment, then try again.");
+      return false;
+    }
+
+    setAuthStatus("checking");
+    const result = await restartSupabaseGuest(applyAuthProfile, turnstileToken);
+    if (result.profile && getAuthToken()) {
+      return true;
+    }
+
+    setAuthStatus(result.error ? "error" : "offline");
+    setAuthError(result.error ?? null);
+    showToast(result.error ?? "Account session is not ready. Please create an account or try again.");
+    return false;
+  }
+  function promptGuestToSaveRewards() {
+    if (authStatus === "guest") {
+      setShowGuestRewardPrompt(true);
+      showToast(t(locale, "daily.guestSaveToast"));
+    }
+  }
+
+  async function ensureRewardAuth(captchaToken?: string): Promise<"ready" | "retry" | "failed"> {
+    if (getAuthToken()) {
+      return "ready";
+    }
+
+    setAuthStatus("checking");
+    const result = await restartSupabaseGuest(applyAuthProfile, captchaToken);
+    if (result.profile && getAuthToken()) {
+      showToast(captchaToken ? t(locale, "daily.authReadyRetry") : t(locale, "daily.authReady"));
+      return captchaToken ? "retry" : "ready";
+    }
+
+    setAuthStatus(result.error ? "error" : "offline");
+    setAuthError(result.error ?? null);
+    setShowGuestRewardPrompt(true);
+    showToast(result.error ?? t(locale, "daily.authNeeded"));
+    return "failed";
+  }
+
   async function handleSendMagicLink(email: string, captchaToken: string): Promise<{ ok: boolean; error?: string }> {
     const redirectTo = typeof window === "undefined" ? undefined : authRedirectUrl(window.location);
     const result = await sendSupabaseMagicLink(email, redirectTo, captchaToken);
@@ -555,6 +621,8 @@ export function App() {
       setAuthProfile(null);
       setAuthStatus("offline");
       setAuthError(null);
+      setWallet(initialWallet);
+      setShowGuestRewardPrompt(false);
       showToast(t(locale, "settings.signedOut"));
       return result;
     }
@@ -567,6 +635,8 @@ export function App() {
     const result = await restartSupabaseGuest(applyAuthProfile);
     if (result.profile) {
       applyAuthProfile(result.profile);
+      setWallet(initialWallet);
+      setShowGuestRewardPrompt(false);
       showToast(t(locale, "settings.guestStarted"));
       return { ok: true };
     }
@@ -582,20 +652,8 @@ export function App() {
     showToast(`Invite link copied for room ${room.roomCode}.`);
   }
 
-  function handleCreateRoom(config: TableConfig) {
-    rememberLanSession(null);
-    setLanEventLog(null);
-    setLanAuditMessages(null);
-    if (config.tableType === "coin") {
-      showToast("Coin tables require an authoritative online room.");
-      return;
-    }
-
-    const nextRoom = createRoom(config);
-    setRoom(nextRoom);
-    setTableConfig(config);
-    setRoute("waiting");
-    showToast(`Room ${nextRoom.roomCode} created.`);
+  function handleCreateRoom(config: TableConfig, turnstileToken: string) {
+    hostOnlineRoom(config, activeProfile.displayName, turnstileToken, "Room");
   }
 
   function handleJoinTable(config: TableConfig) {
@@ -847,48 +905,65 @@ export function App() {
     };
   }
 
-  function handleLanHost(displayName: string, turnstileToken: string) {
-    createLanRoom(lanApiBase, defaultTableConfig, lanProfileFor(displayName), turnstileToken)
-      .then((response) => {
-        rememberLanSession({ roomCode: response.room.roomCode, seat: response.seat, userId: response.userId });
-        syncLanSnapshot(response.room);
-        setRoute("waiting");
-        showToast(`Friend room ${response.room.roomCode} hosted.`);
-      })
-      .catch((error) => showToast(error instanceof Error ? error.message : "Friend room host failed."));
+  function hostOnlineRoom(config: TableConfig, displayName: string, turnstileToken: string, label: string) {
+    rememberLanSession(null);
+    setLanEventLog(null);
+    setLanAuditMessages(null);
+    clearPracticeState();
+    clearMatchState();
+    clearRiichiState();
+    void ensureOnlineRoomAuth(turnstileToken).then((ready) => {
+      if (!ready) return;
+      createLanRoom(lanApiBase, config, lanProfileFor(displayName), turnstileToken)
+        .then((response) => {
+          rememberLanSession({ roomCode: response.room.roomCode, seat: response.seat, userId: response.userId });
+          syncLanSnapshot(response.room);
+          setRoute("waiting");
+          showToast(`${label} ${response.room.roomCode} hosted.`);
+        })
+        .catch((error) => showToast(error instanceof Error ? error.message : `${label} host failed.`));
+    });
   }
 
+  function handleLanHost(displayName: string, turnstileToken: string, config: TableConfig) {
+    hostOnlineRoom(config, displayName, turnstileToken, "Friend room");
+  }
   function handleLanJoin(roomCode: string, displayName: string) {
-    joinLanRoom(lanApiBase, roomCode, lanProfileFor(displayName))
-      .then((response) => {
-        rememberLanSession({ roomCode: response.room.roomCode, seat: response.seat, userId: response.userId });
-        syncLanSnapshot(response.room);
-        setRoute(response.room.phase === "playing" ? "match" : "waiting");
-        showToast(`Joined friend room ${response.room.roomCode} as seat ${response.seat + 1}.`);
-      })
-      .catch((error) => showToast(error instanceof Error ? error.message : "Friend room join failed."));
+    void ensureOnlineRoomAuth().then((ready) => {
+      if (!ready) return;
+      joinLanRoom(lanApiBase, roomCode, lanProfileFor(displayName))
+        .then((response) => {
+          rememberLanSession({ roomCode: response.room.roomCode, seat: response.seat, userId: response.userId });
+          syncLanSnapshot(response.room);
+          setRoute(response.room.phase === "playing" ? "match" : "waiting");
+          showToast(`Joined friend room ${response.room.roomCode} as seat ${response.seat + 1}.`);
+        })
+        .catch((error) => showToast(error instanceof Error ? error.message : "Friend room join failed."));
+    });
   }
-
-  function handleDiscordRoom(displayName: string, turnstileToken: string) {
+  function handleDiscordRoom(displayName: string, turnstileToken: string, config: TableConfig) {
     if ((discordActivity.status !== "ready" && discordActivity.status !== "authenticated") || !discordActivity.instanceId) {
       showToast("Discord Activity is not ready yet.");
       return;
     }
 
-    joinDiscordActivityRoom(lanApiBase, {
-      instanceId: discordActivity.instanceId,
-      config: defaultTableConfig,
-      profile: lanProfileFor(displayName),
-    }, turnstileToken)
-      .then((response) => {
-        rememberLanSession({ roomCode: response.room.roomCode, seat: response.seat, userId: response.userId });
-        syncLanSnapshot(response.room);
-        setRoute(response.room.phase === "playing" ? "match" : "waiting");
-        showToast(`Discord table ${response.room.roomCode} joined.`);
-      })
-      .catch((error) => showToast(error instanceof Error ? error.message : "Discord table join failed."));
+    const instanceId = discordActivity.instanceId;
+    void ensureOnlineRoomAuth(turnstileToken).then((ready) => {
+      if (!ready) return;
+      joinDiscordActivityRoom(lanApiBase, {
+        instanceId,
+        config,
+        profile: lanProfileFor(displayName),
+      }, turnstileToken)
+        .then((response) => {
+          rememberLanSession({ roomCode: response.room.roomCode, seat: response.seat, userId: response.userId });
+          syncLanSnapshot(response.room);
+          setRoute(response.room.phase === "playing" ? "match" : "waiting");
+          showToast(`Discord table ${response.room.roomCode} joined.`);
+        })
+        .catch((error) => showToast(error instanceof Error ? error.message : "Discord table join failed."));
+    });
   }
-
   function handleDiscordSignIn() {
     setDiscordActivity((state) => ({ ...state, status: "authenticating", error: null }));
     authenticateDiscordActivity(lanApiBase)
@@ -922,6 +997,29 @@ export function App() {
       return;
     }
 
+    if (item.kind === "gem-pack") {
+      if (!monetization.telegramStars) {
+        showToast("Gem purchases are not enabled yet. Create an account so earned rewards are saved.");
+        return;
+      }
+      createTelegramStarsInvoice(lanApiBase, activeProfile.userId, item.id)
+        .then(async ({ invoiceLink }) => {
+          const status = await openTelegramInvoice(invoiceLink);
+          if (status === "paid") {
+            showToast("Telegram payment confirmed. Updating wallet.");
+            window.setTimeout(() => {
+              getBackendWallet(lanApiBase, activeProfile.userId).then(setWallet).catch(() => undefined);
+            }, 1200);
+          } else if (status === "cancelled") {
+            showToast("Telegram payment cancelled.");
+          } else {
+            showToast("Telegram invoice opened. Gems are granted after payment confirmation.");
+          }
+        })
+        .catch((error) => showToast(error instanceof Error ? error.message : "Telegram invoice failed."));
+      return;
+    }
+
     buyCatalogItemFromBackend(lanApiBase, activeProfile.userId, item.id)
       .then((response) => {
         setWallet(response.wallet);
@@ -937,30 +1035,38 @@ export function App() {
       return;
     }
 
-    claimDailyRewardFromBackend(lanApiBase, activeProfile.userId, turnstileToken)
-      .then((response) => {
-        setWallet(response.wallet);
-        setDailyClaimed(true);
-        setRewards((items) => items.map((item) => (item.id === rewardId ? { ...response.reward, claimed: true } : item)));
-        showToast(`Daily reward claimed. Streak ${response.streak}.`);
-      })
-      .catch((error) => {
-        const message = error instanceof Error ? error.message : "Daily reward failed.";
-        if (message.includes("already claimed")) {
+    void ensureRewardAuth(turnstileToken).then((authResult) => {
+      if (authResult !== "ready") return;
+      claimDailyRewardFromBackend(lanApiBase, activeProfile.userId, turnstileToken)
+        .then((response) => {
+          setWallet(response.wallet);
           setDailyClaimed(true);
-        }
-        showToast(message);
-      });
+          setRewards((items) => items.map((item) => (item.id === rewardId ? { ...response.reward, claimed: true } : item)));
+          showToast(`Daily reward claimed. Streak ${response.streak}.`);
+          promptGuestToSaveRewards();
+        })
+        .catch((error) => {
+          const message = error instanceof Error ? error.message : "Daily reward failed.";
+          if (message.includes("already claimed")) {
+            setDailyClaimed(true);
+          }
+          showToast(message);
+        });
+    });
   }
 
   function handleClaimMission(missionId: string, turnstileToken: string) {
-    claimMissionFromBackend(lanApiBase, activeProfile.userId, missionId, turnstileToken)
-      .then((response) => {
-        setWallet(response.wallet);
-        setMissions((items) => items.map((item) => (item.id === missionId ? response.mission : item)));
-        showToast(`${response.mission.title} claimed.`);
-      })
-      .catch((error) => showToast(error instanceof Error ? error.message : "Mission claim failed."));
+    void ensureRewardAuth(turnstileToken).then((authResult) => {
+      if (authResult !== "ready") return;
+      claimMissionFromBackend(lanApiBase, activeProfile.userId, missionId, turnstileToken)
+        .then((response) => {
+          setWallet(response.wallet);
+          setMissions((items) => items.map((item) => (item.id === missionId ? response.mission : item)));
+          showToast(`${response.mission.title} claimed.`);
+          promptGuestToSaveRewards();
+        })
+        .catch((error) => showToast(error instanceof Error ? error.message : "Mission claim failed."));
+    });
   }
 
   function recordDailyMission(event: { type: "play" } | { type: "win-with-pong" } | { type: "claim-melds"; count?: number }) {
@@ -981,37 +1087,44 @@ export function App() {
       return Promise.resolve();
     }
 
-    return spinWheelFromBackend(lanApiBase, activeProfile.userId, turnstileToken)
-      .then((response) => {
-        setWallet(response.wallet);
-        setDailySpinUsed(true);
-        showToast(`Lucky Draw: ${rewardText(response.reward)}.`);
-      })
-      .catch((error) => {
-        const message = error instanceof Error ? error.message : "Lucky Draw failed.";
-        if (message.includes("cap reached") || message.includes("already used")) {
+    return ensureRewardAuth(turnstileToken).then((authResult) => {
+      if (authResult !== "ready") return;
+      return spinWheelFromBackend(lanApiBase, activeProfile.userId, turnstileToken)
+        .then((response) => {
+          setWallet(response.wallet);
           setDailySpinUsed(true);
-        }
-        showToast(message);
-      });
+          showToast(`Lucky Draw: ${rewardText(response.reward)}.`);
+          promptGuestToSaveRewards();
+        })
+        .catch((error) => {
+          const message = error instanceof Error ? error.message : "Lucky Draw failed.";
+          if (message.includes("cap reached") || message.includes("already used")) {
+            setDailySpinUsed(true);
+          }
+          showToast(message);
+        });
+    });
   }
 
-  function handleRewardAd(): Promise<void> {
-    return rewardAdFromBackend(lanApiBase, activeProfile.userId)
-      .then((response) => {
-        setWallet(response.wallet);
-        setDailyBonusClaims((count) => Math.min(3, count + 1));
-        showToast(`Reward: ${rewardText(response.reward)}.`);
-      })
-      .catch((error) => {
-        const message = error instanceof Error ? error.message : "Reward failed.";
-        if (message.includes("cap reached")) {
-          setDailyBonusClaims(3);
-        }
-        showToast(message);
-      });
+  function handleRewardAd(turnstileToken: string): Promise<void> {
+    return ensureRewardAuth(turnstileToken).then((authResult) => {
+      if (authResult !== "ready" && authResult !== "retry") return;
+      return rewardAdFromBackend(lanApiBase, activeProfile.userId)
+        .then((response) => {
+          setWallet(response.wallet);
+          setDailyBonusClaims((count) => Math.min(3, count + 1));
+          showToast(`Reward: ${rewardText(response.reward)}.`);
+          promptGuestToSaveRewards();
+        })
+        .catch((error) => {
+          const message = error instanceof Error ? error.message : "Reward failed.";
+          if (message.includes("cap reached")) {
+            setDailyBonusClaims(3);
+          }
+          showToast(message);
+        });
+    });
   }
-
   function isMeldClaimIntent(intent: MatchIntent) {
     return intent.type === "chi" || intent.type === "pong" || intent.type === "kong";
   }
@@ -1049,6 +1162,7 @@ export function App() {
         profile={activeProfile}
         telegramMiniApp={telegramMiniApp}
         tables={publicTables}
+        onlineAuthMessage={onlineRoomAuthMessage()}
         onCreate={() => setRoute("create")}
         onDiscordRoom={handleDiscordRoom}
         onDiscordSignIn={handleDiscordSignIn}
@@ -1108,7 +1222,7 @@ export function App() {
         onRematch={practiceMode === "tutorial" ? (tutorialRuleset === "riichi" ? handleStartRiichiTutorial : handleStartTutorial) : isPractice ? handleStartPractice : handleRematch}
       />
     ),
-    shop: <Shop locale={locale} catalog={shopCatalog} purchasesEnabled={false} wallet={wallet} onBuy={handleBuy} />,
+    shop: <Shop locale={locale} catalog={shopCatalog} purchasesEnabled={monetization.enabledGemProviders.length > 0} wallet={wallet} onBuy={handleBuy} />,
     daily: (
       <DailyRewards
         bonusClaims={dailyBonusClaims}
@@ -1122,6 +1236,11 @@ export function App() {
         onMissionClaim={handleClaimMission}
         onSpin={handleSpinWheel}
         onRewardAd={handleRewardAd}
+        onSaveGuestRewards={() => setRoute("settings")}
+        onDismissGuestSavePrompt={() => setShowGuestRewardPrompt(false)}
+        showGuestSavePrompt={showGuestRewardPrompt}
+        authPending={authStatus === "checking"}
+        authWarning={authStatus === "error" || authStatus === "offline" ? authError ?? t(locale, "daily.authNeeded") : null}
       />
     ),
     settings: (

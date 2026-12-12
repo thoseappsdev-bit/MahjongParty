@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   sendSupabaseMagicLink,
   signOutSupabaseAuth,
@@ -16,20 +16,23 @@ function fakeClient(options: {
   client: AuthClientLike;
   emit: (event: string, session: SessionLike | null) => void;
   signInCount: () => number;
+  anonCalls: () => Array<{ captchaToken?: string }>;
   otpCalls: () => Array<{ email: string; redirectTo?: string; captchaToken?: string }>;
   signOutCount: () => number;
 } {
   let listener: ((event: string, session: SessionLike | null) => void) | null = null;
   let signInCalls = 0;
   let signOutCalls = 0;
+  const anonRequests: Array<{ captchaToken?: string }> = [];
   const otpRequests: Array<{ email: string; redirectTo?: string; captchaToken?: string }> = [];
   const client: AuthClientLike = {
     auth: {
       async getSession() {
         return { data: { session: options.initialSession ?? null } };
       },
-      async signInAnonymously() {
+      async signInAnonymously(input) {
         signInCalls += 1;
+        anonRequests.push({ captchaToken: input?.options?.captchaToken });
         return { data: { session: options.anon?.session ?? null }, error: options.anon?.error ?? null };
       },
       async signInWithOtp(input) {
@@ -54,6 +57,7 @@ function fakeClient(options: {
     client,
     emit: (event, session) => listener?.(event, session),
     signInCount: () => signInCalls,
+    anonCalls: () => anonRequests,
     otpCalls: () => otpRequests,
     signOutCount: () => signOutCalls,
   };
@@ -82,6 +86,14 @@ describe("startSupabaseAuth", () => {
     expect(result.profile).toMatchObject({ userId: "anon-9", status: "guest", isAnonymous: true });
     expect(provider()).toBe("anon-token");
     expect(fake.signInCount()).toBe(1);
+    expect(fake.anonCalls()).toEqual([{ captchaToken: undefined }]);
+  });
+
+  it("passes a captcha token to anonymous sign-in when provided", async () => {
+    const fake = fakeClient({ initialSession: null, anon: { session: session("anon-token", "anon-9"), error: null } });
+    await startSupabaseAuth(fake.client, () => undefined, undefined, "captcha-token");
+
+    expect(fake.anonCalls()).toEqual([{ captchaToken: "captcha-token" }]);
   });
 
   it("returns an error and a null token when anonymous sign-in fails", async () => {

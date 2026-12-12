@@ -20,9 +20,26 @@ describe("DailyRewards layout", () => {
     expect(styles).toMatch(/\.odds-list\s+span\s*{[^}]*overflow-wrap:\s*anywhere/s);
   });
 
+  it("shows a guest-save prompt after reward claims", () => {
+    expect(source).toContain("showGuestSavePrompt");
+    expect(source).toContain("daily.guestSaveTitle");
+    expect(source).toContain("onSaveGuestRewards");
+    expect(styles).toContain(".guest-save-panel");
+  });
+
+  it("blocks reward actions while auth is checking and renders auth guidance", () => {
+    expect(source).toContain("authPending");
+    expect(source).toContain("authWarning");
+    expect(source).toContain("daily.authWarningTitle");
+    expect(source).toContain("authPending || (turnstileSiteKey && !turnstileToken)");
+  });
+
   it("requires and consumes one economy Turnstile token per reward mutation", () => {
     expect(source).toContain("TurnstileWidget");
     expect(source).toContain('action="economy_claim"');
     expect(source).toContain("turnstileToken");
     expect(source).toContain("consumeTurnstileToken");
-  });});
+    expect(source).toContain("await onRewardAd(token)");
+    expect(source).toContain('disabled={bonusUsed || economyMutationBlocked || bonusState === "claiming"}');
+  });
+});

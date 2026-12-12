@@ -1,4 +1,4 @@
-﻿import type { MatchView, Seat } from "@mahjong/shared-types";
+import type { MatchView, Seat } from "@mahjong/shared-types";
 
 export type PixiBoardMode = "desktop" | "mobile";
 
@@ -46,6 +46,7 @@ export interface PixiBoardSeatLayout {
 export interface PixiBoardLayout {
   mode: PixiBoardMode;
   viewport: PixiViewport;
+  stage: PixiRect;
   table: PixiRect;
   discardArea: PixiRect;
   discardScrollMax: number;
@@ -61,10 +62,11 @@ export function buildPixiBoardLayout(
 ): PixiBoardLayout {
   const width = Math.max(1, viewport.width);
   const height = Math.max(1, viewport.height);
-  const mode: PixiBoardMode = width < 720 || height < 520 ? "mobile" : "desktop";
+  const mode: PixiBoardMode = width < 720 || (height < 520 && width / height < 1.65) ? "mobile" : "desktop";
+  const stage = mode === "desktop" ? buildDesktopStage(width, height) : rect(0, 0, width, height);
   const table =
     mode === "desktop"
-      ? rect(width * 0.11, height * 0.115, width * 0.78, height * 0.77)
+      ? rect(stage.x + stage.width * 0.11, stage.y + stage.height * 0.115, stage.width * 0.78, stage.height * 0.77)
       : rect(10, 10, width - 20, height - 20);
   const discardArea =
     mode === "desktop"
@@ -74,7 +76,7 @@ export function buildPixiBoardLayout(
           table.width * 0.64,
           table.height * 0.4,
         )
-      : rect(width * 0.16, height * 0.28, width * 0.68, height * 0.25);
+      : rect(width * 0.18, height * 0.34, width * 0.64, height * 0.23);
   const localHand = buildLocalHand(view, width, height, table, mode);
   const totalDiscardCount = view.players.reduce((total, player) => total + player.discards.length, 0);
   const discardScrollMax = buildDiscardGridMetrics(discardArea, totalDiscardCount, mode).scrollMax;
@@ -89,6 +91,7 @@ export function buildPixiBoardLayout(
   return {
     mode,
     viewport: { width, height },
+    stage,
     table,
     discardArea,
     discardScrollMax,
@@ -136,7 +139,7 @@ function buildLocalHand(
   const y =
     mode === "desktop"
       ? table.y + table.height - tileHeight - 12
-      : height - tileHeight - 14;
+      : height - tileHeight - 42;
   const horizontalInset = mode === "desktop" ? 58 : 16;
 
   return buildHorizontalTiles(view.myHand.length, {
@@ -209,6 +212,22 @@ function buildLabel(
   const firstTile = concealedTiles[0];
   const text = `${player.wind} ${player.name}`;
 
+  if (seat === view.mySeat && firstTile) {
+    return {
+      seat,
+      text,
+      wind: player.wind,
+      active,
+      rotation: 0,
+      ...rect(
+        width / 2 - labelWidth / 2,
+        firstTile.y - labelHeight - 10,
+        labelWidth,
+        labelHeight,
+      ),
+    };
+  }
+
   if ((seat === 1 || seat === 3) && firstTile) {
     const railCenterY =
       mode === "desktop"
@@ -217,8 +236,8 @@ function buildLabel(
     const sideGap = mode === "desktop" ? 28 : 22;
     const labelCenterX =
       seat === 1
-        ? firstTile.x + firstTile.width + sideGap
-        : firstTile.x - sideGap;
+        ? mode === "desktop" ? firstTile.x + firstTile.width + sideGap : firstTile.x + firstTile.width / 2 - 6
+        : mode === "desktop" ? firstTile.x - sideGap : firstTile.x + firstTile.width / 2 + 6;
 
     return {
       seat,
@@ -438,6 +457,13 @@ function buildVerticalTiles(
   }));
 }
 
+function buildDesktopStage(width: number, height: number): PixiRect {
+  const targetAspect = 16 / 9;
+  const stageWidth = Math.min(width, height * targetAspect);
+  const stageHeight = Math.min(height, width / targetAspect);
+
+  return rect((width - stageWidth) / 2, (height - stageHeight) / 2, stageWidth, stageHeight);
+}
 function rect(x: number, y: number, width: number, height: number): PixiRect {
   return { x, y, width, height };
 }

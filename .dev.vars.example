@@ -11,6 +11,7 @@ DEV_AUTH_BYPASS=1
 # SUPABASE_JWT_SECRET=
 # DISCORD_CLIENT_SECRET=
 # TELEGRAM_BOT_TOKEN=
+# TELEGRAM_WEBHOOK_SECRET=
 
 # Optional server-side Discord Activity Instance API validation.
 # DISCORD_BOT_TOKEN=
@@ -22,5 +23,8 @@ DEV_AUTH_BYPASS=1
 #   npx wrangler secret put DISCORD_CLIENT_SECRET
 #   npx wrangler secret put TELEGRAM_BOT_TOKEN
 
-# Purchase verification and rewarded-ad fulfillment are intentionally
-# disabled; no local or production variable enables either feature.
+# Telegram Stars purchase verification needs TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET. Rewarded-ad network fulfillment is still disabled.
+
+# Optional monetization providers
+# DISCORD_PREMIUM_SKU_IDS=
+# STRIPE_SECRET_KEY=

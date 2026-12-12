@@ -107,7 +107,7 @@ describe("Turnstile client contract", () => {
     expect(appendScript).toHaveBeenCalledTimes(2);
   });
 
-  it("builds compact explicit-render options that forward and clear tokens", () => {
+  it("builds compact interaction-only options that forward and clear tokens", () => {
     const onToken = vi.fn();
     const action: TurnstileAction = "economy_claim";
     const options = createTurnstileRenderOptions(
@@ -120,6 +120,7 @@ describe("Turnstile client contract", () => {
       sitekey: "site-key",
       action: "economy_claim",
       size: "compact",
+      appearance: "interaction-only",
     });
 
     options.callback("verified-token");

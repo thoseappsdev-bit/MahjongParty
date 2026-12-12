@@ -80,7 +80,7 @@ export function TurnstileWidget({
       className={["cf-turnstile", className].filter(Boolean).join(" ")}
       role="group"
       aria-label={ariaLabel}
-      style={{ width: 150, minHeight: 140 }}
+      style={{ width: 150, minHeight: 0 }}
       {...domContract}
     />
   );

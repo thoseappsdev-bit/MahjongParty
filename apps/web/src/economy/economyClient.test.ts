@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buyIn, claimDailyReward, claimMission, getDailyMissions, getWallet, recordMissionProgress, rewardAd, spinWheel } from "./economyClient";
+import { buyIn, claimDailyReward, claimMission, createTelegramStarsInvoice, getDailyMissions, getWallet, recordMissionProgress, rewardAd, spinWheel } from "./economyClient";
 
 describe("economy client", () => {
   it("loads a wallet through the same-origin economy API", async () => {
@@ -24,6 +24,26 @@ describe("economy client", () => {
     expect(bodies).toEqual([{ userId: "11111111-1111-4111-8111-111111111111", amount: 2_000 }]);
   });
 
+  it("creates Telegram Stars invoices without a Turnstile header", async () => {
+    const calls: Array<{ input: string; body: unknown; turnstile: string | null }> = [];
+    const result = await createTelegramStarsInvoice("", "11111111-1111-4111-8111-111111111111", "gems-starter", async (input, init) => {
+      calls.push({
+        input: String(input),
+        body: JSON.parse(String(init?.body)),
+        turnstile: new Headers(init?.headers).get("x-turnstile-token"),
+      });
+      return jsonResponse({ invoiceLink: "https://t.me/invoice/test", packId: "gems-starter", provider: "telegram-stars" });
+    });
+
+    expect(result.invoiceLink).toBe("https://t.me/invoice/test");
+    expect(calls).toEqual([
+      {
+        input: "/api/economy/purchase/telegram-stars/invoice",
+        body: { userId: "11111111-1111-4111-8111-111111111111", packId: "gems-starter" },
+        turnstile: null,
+      },
+    ]);
+  });
   it("claims rewarded ad rewards through the backend", async () => {
     const calls: string[] = [];
     const result = await rewardAd("", "11111111-1111-4111-8111-111111111111", async (input, init) => {

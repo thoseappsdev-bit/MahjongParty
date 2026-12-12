@@ -51,10 +51,57 @@ describe("Cloudflare economy routes", () => {
     );
 
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { gemPacks?: unknown[]; coinPacks?: unknown[]; cosmetics?: unknown[] };
+    const body = (await response.json()) as { gemPacks?: unknown[]; coinPacks?: unknown[]; cosmetics?: unknown[]; monetization?: { telegramStars: boolean } };
     expect(body.gemPacks).toEqual([]);
+    expect(body.monetization?.telegramStars).toBe(false);
     expect(body.coinPacks?.length).toBeGreaterThan(0);
     expect(body.cosmetics?.length).toBeGreaterThan(0);
+  });
+  it("advertises Telegram Stars gem packs only when the bot token is configured", async () => {
+    const response = await worker.fetch(
+      new Request("https://mahjong.example.com/api/economy/catalog"),
+      {
+        ...lockedEnv(),
+        SUPABASE_URL: "https://example.supabase.co",
+        SUPABASE_SERVICE_ROLE_KEY: "service-role",
+        TELEGRAM_BOT_TOKEN: "telegram-token",
+      },
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { gemPacks?: Array<{ id: string; telegramStarsPrice?: number }>; monetization?: { telegramStars: boolean; enabledGemProviders: string[] } };
+    expect(body.monetization).toMatchObject({ telegramStars: true, enabledGemProviders: ["telegram-stars"] });
+    expect(body.gemPacks).toEqual(expect.arrayContaining([expect.objectContaining({ id: "gems-starter", telegramStarsPrice: 50 })]));
+  });
+
+  it("creates a Telegram Stars invoice link from the server-side bot token", async () => {
+    const originalFetch = globalThis.fetch;
+    const calls: Array<{ input: string; body: unknown }> = [];
+    globalThis.fetch = (async (input, init) => {
+      calls.push({ input: String(input), body: JSON.parse(String(init?.body)) });
+      return new Response(JSON.stringify({ ok: true, result: "https://t.me/invoice/test" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    try {
+      const response = await worker.fetch(
+        new Request("https://mahjong.example.com/api/economy/purchase/telegram-stars/invoice", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-user-id": "11111111-1111-4111-8111-111111111111" },
+          body: JSON.stringify({ packId: "gems-starter" }),
+        }),
+        { ...fakeEnv(), TELEGRAM_BOT_TOKEN: "telegram-token" },
+      );
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ invoiceLink: "https://t.me/invoice/test", provider: "telegram-stars" });
+      expect(calls[0]).toMatchObject({ input: "https://api.telegram.org/bottelegram-token/createInvoiceLink" });
+      expect(calls[0].body).toMatchObject({ currency: "XTR", provider_token: "", prices: [{ label: "Starter Gems", amount: 50 }] });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
   it("fails closed instead of using an in-memory economy outside explicit development mode", async () => {
     const secret = "production-test-secret";

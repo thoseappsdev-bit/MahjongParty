@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Profile, TableConfig } from "@mahjong/shared-types";
+import { setAuthTokenProvider } from "../auth/authToken";
 import { createLanRoom, joinDiscordActivityRoom, joinLanRoom, resolveLanApiBase } from "./lanClient";
 
 const config: TableConfig = {
@@ -21,6 +22,7 @@ const profile: Profile = {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  setAuthTokenProvider(() => null);
 });
 
 describe("LAN client", () => {
@@ -49,6 +51,16 @@ describe("LAN client", () => {
     expect(headers.get("x-turnstile-token")).toBe("create-token");
   });
 
+  it("sends the bearer token when joining a Discord activity room", async () => {
+    setAuthTokenProvider(() => "room-token");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ roomCode: "ABCD" }));
+
+    await joinDiscordActivityRoom("", { instanceId: "instance-1", config, profile }, "discord-token");
+
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("authorization")).toBe("Bearer room-token");
+    expect(headers.get("x-turnstile-token")).toBe("discord-token");
+  });
   it("sends the Turnstile token when joining a Discord activity room", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ roomCode: "ABCD" }));
 

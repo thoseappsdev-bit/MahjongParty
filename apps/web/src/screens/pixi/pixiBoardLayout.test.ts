@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { MatchView, Seat } from "@mahjong/shared-types";
 import { buildPixiBoardLayout } from "./pixiBoardLayout";
 
@@ -149,7 +149,56 @@ describe("pixi board layout", () => {
 
     expect(handTop).toBeGreaterThan(layout.discardArea.y + layout.discardArea.height);
   });
+  it("letterboxes the playable table on ultra-wide embedded surfaces", () => {
+    const layout = buildPixiBoardLayout(view(), { width: 1568, height: 460 });
+    const tableAspect = layout.table.width / layout.table.height;
 
+    expect(layout.mode).toBe("desktop");
+    expect(tableAspect).toBeLessThanOrEqual(1.9);
+    expect(layout.table.x).toBeGreaterThan(layout.viewport.width * 0.2);
+    expect(layout.table.x + layout.table.width).toBeLessThan(layout.viewport.width * 0.8);
+  });
+
+  it("keeps the local multiplayer nameplate horizontal above the bottom hand", () => {
+    const multiplayerView = view();
+    multiplayerView.mySeat = 1;
+    multiplayerView.players = multiplayerView.players.map((player, seat) => ({
+      ...player,
+      name: seat === 1 ? "Johan" : player.name,
+      isBot: seat !== 1,
+    })) as MatchView["players"];
+    const layout = buildPixiBoardLayout(multiplayerView, { width: 1180, height: 640 });
+    const localLabel = layout.seats[1].label;
+    const localHand = layout.localHand;
+    const firstHandTile = localHand[0];
+
+    expect(localLabel.text).toContain("Johan");
+    expect(localLabel.rotation).toBe(0);
+    expect(localLabel.x + localLabel.width / 2).toBeCloseTo(layout.viewport.width / 2, 4);
+    expect(localLabel.y + localLabel.height).toBeLessThanOrEqual(firstHandTile.y - 10);
+    expect(localLabel.y).toBeGreaterThan(layout.discardArea.y + layout.discardArea.height);
+  });
+
+  it("keeps mobile side nameplates outside the discard frame", () => {
+    const layout = buildPixiBoardLayout(view(), { width: 390, height: 680 });
+    const leftLabel = layout.seats[1].label;
+    const rightLabel = layout.seats[3].label;
+    const leftVisualRight = leftLabel.x + leftLabel.width / 2 + leftLabel.height / 2;
+    const rightVisualLeft = rightLabel.x + rightLabel.width / 2 - rightLabel.height / 2;
+
+    expect(leftVisualRight).toBeLessThanOrEqual(layout.discardArea.x - 4);
+    expect(rightVisualLeft).toBeGreaterThanOrEqual(layout.discardArea.x + layout.discardArea.width + 4);
+  });
+
+  it("keeps a squat mobile discard frame between the top label and local hand", () => {
+    const layout = buildPixiBoardLayout(view(), { width: 558, height: 543 });
+    const topLabel = layout.seats[2].label;
+    const localLabel = layout.seats[0].label;
+
+    expect(layout.mode).toBe("mobile");
+    expect(layout.discardArea.y).toBeGreaterThanOrEqual(topLabel.y + topLabel.height + 10);
+    expect(layout.discardArea.y + layout.discardArea.height).toBeLessThanOrEqual(localLabel.y - 10);
+  });
   it("uses compressed rails on mobile", () => {
     const layout = buildPixiBoardLayout(view(), { width: 390, height: 680 });
 

@@ -34,6 +34,7 @@ interface TelegramWebAppLike {
   disableVerticalSwipes?: () => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
+  openInvoice?: (url: string, callback?: (status: string) => void) => void;
 }
 
 declare global {
@@ -103,4 +104,18 @@ function telegramUserFor(webApp: TelegramWebAppLike): TelegramMiniAppUser | null
     avatar: displayName.replace(/^@/, "").slice(0, 1).toUpperCase() || "T",
     avatarUrl: user.photo_url ?? null,
   };
+}
+
+export function openTelegramInvoice(invoiceLink: string): Promise<string> {
+  const webApp = typeof window === "undefined" ? undefined : window.Telegram?.WebApp;
+  return new Promise((resolve) => {
+    if (webApp?.openInvoice) {
+      webApp.openInvoice(invoiceLink, (status) => resolve(status));
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.open(invoiceLink, "_blank", "noopener,noreferrer");
+    }
+    resolve("opened-browser");
+  });
 }

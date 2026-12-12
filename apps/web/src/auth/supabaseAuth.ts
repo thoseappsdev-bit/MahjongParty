@@ -1,4 +1,4 @@
-﻿// Minimal slice of the Supabase auth client so the controller is unit-testable
+// Minimal slice of the Supabase auth client so the controller is unit-testable
 // with a fake (no network, no env).
 export interface SessionLike {
   access_token: string;
@@ -12,7 +12,7 @@ export interface SessionLike {
 export interface AuthClientLike {
   auth: {
     getSession(): Promise<{ data: { session: SessionLike | null } }>;
-    signInAnonymously(): Promise<{ data: { session: SessionLike | null }; error: { message: string } | null }>;
+    signInAnonymously(input?: { options?: { captchaToken?: string } }): Promise<{ data: { session: SessionLike | null }; error: { message: string } | null }>;
     signInWithOtp(input: {
       email: string;
       options?: { emailRedirectTo?: string; captchaToken?: string };
@@ -66,11 +66,12 @@ export async function startSupabaseAuth(
   client: AuthClientLike,
   setTokenProvider: (provider: () => string | null) => void,
   onProfileChange?: (profile: AuthProfile | null) => void,
+  captchaToken?: string,
 ): Promise<AuthStartResult> {
   let current: SessionLike | null = (await client.auth.getSession()).data.session;
 
   if (!current) {
-    const { data, error } = await client.auth.signInAnonymously();
+    const { data, error } = await client.auth.signInAnonymously(captchaToken ? { options: { captchaToken } } : undefined);
     if (error || !data.session) {
       setTokenProvider(() => null);
       return { userId: null, profile: null, error: error?.message ?? "Anonymous sign-in failed", unsubscribe: () => {} };

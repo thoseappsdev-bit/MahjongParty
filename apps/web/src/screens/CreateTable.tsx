@@ -1,7 +1,11 @@
+import { useState } from "react";
 import { Button, Panel } from "@mahjong/ui";
 import { t } from "@mahjong/i18n";
 import { bankrollReserveFor } from "@mahjong/shared-types";
 import type { GameMode, LocaleCode, TableConfig, TablePrivacy, TableType } from "@mahjong/shared-types";
+import { TurnstileWidget } from "../turnstile/TurnstileWidget";
+
+const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim() ?? "";
 
 export function CreateTable({
   locale,
@@ -14,8 +18,20 @@ export function CreateTable({
   config: TableConfig;
   onBack: () => void;
   onChange: (config: TableConfig) => void;
-  onCreate: (config: TableConfig) => void;
+  onCreate: (config: TableConfig, turnstileToken: string) => void;
 }) {
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const roomCreationBlocked = Boolean(turnstileSiteKey && !turnstileToken);
+
+  function consumeTurnstileToken(): string | null {
+    if (roomCreationBlocked) return null;
+    const token = turnstileToken ?? "";
+    setTurnstileToken(null);
+    setTurnstileResetKey((key) => key + 1);
+    return token;
+  }
+
   function update(next: Partial<TableConfig>) {
     const merged = { ...config, ...next };
     const mode = merged.tableType === "coin" && merged.mode === "riichi" ? "3-fan" : merged.mode;
@@ -99,7 +115,26 @@ export function CreateTable({
               : t(locale, "create.noCoins")}
           </strong>
         </div>
-        <Button onClick={() => onCreate(config)}>{t(locale, "create.friendRoom")}</Button>
+        {turnstileSiteKey ? (
+          <div className="turnstile-gate turnstile-gate-create">
+            <TurnstileWidget
+              action="room_create"
+              ariaLabel="Verify room creation"
+              onToken={setTurnstileToken}
+              resetKey={turnstileResetKey}
+              siteKey={turnstileSiteKey}
+            />
+          </div>
+        ) : null}
+        <Button
+          disabled={roomCreationBlocked}
+          onClick={() => {
+            const token = consumeTurnstileToken();
+            if (token !== null) onCreate(config, token);
+          }}
+        >
+          {t(locale, "create.friendRoom")}
+        </Button>
       </Panel>
     </div>
   );

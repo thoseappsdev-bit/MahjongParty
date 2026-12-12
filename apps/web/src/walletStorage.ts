@@ -7,12 +7,16 @@ export interface WalletStorageLike {
 
 const walletStorageKey = "mahjong-party-wallet";
 
-export function loadStoredWallet(storage: WalletStorageLike | undefined): Wallet | null {
+function keyFor(ownerId?: string | null): string {
+  return ownerId ? `${walletStorageKey}:${ownerId}` : walletStorageKey;
+}
+
+export function loadStoredWallet(storage: WalletStorageLike | undefined, ownerId?: string | null): Wallet | null {
   if (!storage) {
     return null;
   }
 
-  const raw = storage.getItem(walletStorageKey);
+  const raw = storage.getItem(keyFor(ownerId));
   if (!raw) {
     return null;
   }
@@ -29,12 +33,12 @@ export function loadStoredWallet(storage: WalletStorageLike | undefined): Wallet
   }
 }
 
-export function saveStoredWallet(storage: WalletStorageLike | undefined, wallet: Wallet): void {
+export function saveStoredWallet(storage: WalletStorageLike | undefined, wallet: Wallet, ownerId?: string | null): void {
   if (!storage) {
     return;
   }
 
-  storage.setItem(walletStorageKey, JSON.stringify(wallet));
+  storage.setItem(keyFor(ownerId), JSON.stringify(wallet));
 }
 
 function isValidCurrency(value: unknown): value is number {

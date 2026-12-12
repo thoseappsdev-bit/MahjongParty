@@ -37,7 +37,7 @@ DISCORD_CLIENT_SECRET
 
 `DISCORD_BOT_TOKEN` is optional and is only needed for server-side Activity Instance API validation. Never expose the service-role key, JWT secret, Discord client secret, or bot token through a `VITE_` variable.
 
-Real-money purchase verification and rewarded-ad fulfillment are intentionally disabled. The current release must not grant Gems from a receipt, platform payment, ad callback, or client assertion. There is no supported environment flag to enable either path. Enablement requires authoritative receipt/ad-network verification, idempotent fulfillment, refund/reversal handling, abuse controls, and provider sandbox tests first.
+Telegram Stars purchase verification is supported only through server-created invoices, Telegram webhook confirmation, and the idempotent `purchase_receipts`/`service_grant_verified_purchase` path. Never grant Gems from a client assertion. Discord SKU, Stripe Checkout, and rewarded-ad fulfillment remain disabled until their provider verification, idempotent fulfillment, refund/reversal handling, abuse controls, and provider sandbox tests are complete.
 
 ## Supabase Link And Migration Parity
 

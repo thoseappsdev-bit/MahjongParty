@@ -44,6 +44,12 @@
   min-height: 0;
 }
 
+.app-shell-match .pixi-rendered {
+  justify-self: center;
+  width: min(100%, calc((100dvh - 230px - env(safe-area-inset-bottom)) * 16 / 9));
+  min-width: min(100%, 760px);
+}
+
 .top-bar,
 .bottom-nav {
   display: flex;
@@ -265,6 +271,29 @@
   white-space: normal;
 }
 
+.quick-room-rules {
+  display: grid;
+  gap: 8px;
+}
+
+.quick-room-rules > span {
+  color: var(--mp-muted);
+  font-size: 0.82rem;
+  font-weight: 900;
+}
+
+.segmented-control-compact {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.segmented-control-compact button {
+  min-height: 36px;
+  padding: 6px 8px;
+  font-size: 0.82rem;
+  font-weight: 900;
+}
+
 .friend-room-note,
 .friend-room-warning {
   margin: 0;
@@ -281,6 +310,7 @@
 
 .turnstile-gate {
   display: flex;
+  height: 0;
   min-width: 0;
   justify-content: flex-end;
   overflow: hidden;
@@ -300,6 +330,34 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: stretch;
   gap: 16px;
+}
+.guest-save-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  border-color: rgba(212, 175, 55, 0.46);
+  background: rgba(37, 57, 30, 0.64);
+}
+
+.guest-save-panel strong,
+.guest-save-panel p {
+  margin: 0;
+}
+
+.guest-save-panel p {
+  margin-top: 4px;
+  color: var(--mp-muted);
+  line-height: 1.45;
+}
+
+.guest-save-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
 }
 
 .feature-panel,
@@ -1373,6 +1431,11 @@
     gap: 10px;
   }
 
+  .app-shell-match .pixi-rendered {
+    width: 100%;
+    min-width: 0;
+  }
+
   .top-bar,
   .screen-heading,
   .match-header,
@@ -1424,6 +1487,12 @@
 
   .account-status {
     justify-self: start;
+  }
+
+  .guest-save-panel,
+  .guest-save-actions {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .turnstile-gate {
@@ -1881,6 +1950,181 @@
 
   .pixi-rendered {
     overflow: hidden;
+  }
+}
+@media (min-width: 900px) and (max-height: 980px) {
+  .app-shell-match {
+    height: auto;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .app-shell-match .app-main {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+    padding: 8px 14px;
+  }
+
+  .app-shell-match .match-screen {
+    --embedded-action-height: 54px;
+    min-height: max(980px, calc(100svh - 16px));
+    grid-template-rows: auto minmax(420px, 1fr) auto;
+    gap: 8px;
+    overflow: visible;
+  }
+
+  .app-shell-match .match-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px 12px;
+  }
+
+  .app-shell-match .match-header h1 {
+    font-size: clamp(2rem, 3.1vw, 2.72rem);
+    line-height: 1;
+  }
+
+  .app-shell-match .match-header p {
+    display: -webkit-box;
+    margin-top: 6px;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    font-size: 0.92rem;
+    line-height: 1.3;
+  }
+
+  .app-shell-match .turn-banner {
+    margin-top: 7px;
+    padding: 7px 10px;
+    font-size: 0.82rem;
+    line-height: 1.2;
+  }
+
+  .app-shell-match .match-tools {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    gap: 8px;
+  }
+
+  .app-shell-match .timer,
+  .app-shell-match .match-tools .mp-button {
+    min-width: 58px;
+    min-height: 46px;
+    padding: 8px 10px;
+  }
+
+  .app-shell-match .event-feed {
+    display: none;
+  }
+
+  .app-shell-match .action-bar {
+    position: static;
+    max-height: var(--embedded-action-height);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+    padding: 0;
+    background: transparent;
+  }
+
+  .app-shell-match .action-bar .mp-button {
+    min-height: 46px;
+    font-size: 0.86rem;
+    line-height: 1.05;
+  }
+
+  .app-shell-match .pixi-rendered {
+    width: min(100%, calc((100svh - 170px - env(safe-area-inset-bottom)) * 16 / 9));
+    min-width: min(100%, 900px);
+  }
+
+  .app-shell-match .pixi-rendered,
+  .app-shell-match .pixi-board-host {
+    min-height: 420px;
+  }
+}
+@media (max-width: 480px) and (max-height: 760px) {
+  .app-shell-match .app-main {
+    padding: 6px;
+  }
+
+  .app-shell-match .match-screen {
+    --compact-action-height: 124px;
+    grid-template-rows: auto minmax(255px, 1fr) auto;
+    gap: 5px;
+    overflow: hidden;
+  }
+
+  .app-shell-match .match-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 6px 8px;
+  }
+
+  .app-shell-match .match-header h1 {
+    font-size: clamp(1.28rem, 5.5vw, 1.55rem);
+    line-height: 1;
+  }
+
+  .app-shell-match .match-header p {
+    display: -webkit-box;
+    margin-top: 4px;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 0.74rem;
+    line-height: 1.25;
+  }
+
+  .app-shell-match .turn-banner {
+    margin-top: 6px;
+    padding: 6px 8px;
+    font-size: 0.76rem;
+    line-height: 1.2;
+  }
+
+  .app-shell-match .match-tools {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .app-shell-match .timer {
+    min-width: 54px;
+    padding: 7px 8px;
+  }
+
+  .app-shell-match .match-tools .mp-button {
+    min-width: 54px;
+    min-height: 44px;
+    padding: 8px;
+  }
+
+  .app-shell-match .event-feed {
+    display: none;
+  }
+
+  .app-shell-match .action-bar {
+    position: static;
+    max-height: var(--compact-action-height);
+    gap: 5px;
+    padding: 6px;
+  }
+
+  .app-shell-match .action-bar .mp-button {
+    min-height: 36px;
+    font-size: 0.74rem;
+    line-height: 1.05;
+  }
+
+  .app-shell-match .pixi-rendered,
+  .app-shell-match .pixi-board-host {
+    min-height: 255px;
   }
 }
 

@@ -92,6 +92,13 @@ Optional for server-side Activity Instance API validation before wider public te
 DISCORD_BOT_TOKEN
 ```
 
+Required for Telegram Stars purchases:
+
+```text
+TELEGRAM_BOT_TOKEN
+TELEGRAM_WEBHOOK_SECRET
+```
+
 Optional image provider keys, only if production image generation is enabled:
 
 ```text
@@ -101,11 +108,13 @@ FAL_KEY
 FAL_AI_API_KEY
 ```
 
-## Disabled Monetization Paths
+## Monetization Paths
 
-Real-money purchase verification is intentionally disabled for this release. Rewarded-ad network fulfillment is also disabled; the current `/api/economy/ad/reward` path is only a capped launch bonus and must not be advertised as a watched ad. Do not add a secret or environment flag to bypass real purchase verification.
+Telegram Stars is the first supported real-money Gem path. The Worker creates Telegram invoices server-side, Telegram calls `/api/telegram/webhook`, and fulfillment is idempotent through `service_grant_verified_purchase` plus `purchase_receipts`. Enable it only after `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, the Telegram webhook, and the Supabase migration are all live.
 
-Before enabling purchases, implement provider receipt verification, idempotent fulfillment, refunds/reversals, fraud controls, and sandbox-to-production tests. Before enabling rewarded ads, integrate an ad provider with server-verifiable completion callbacks, replay protection, rate limits, and abuse monitoring. Client assertions alone must never grant Coins or Gems.
+Discord SKUs and Stripe Checkout are config-gated placeholders for now. Do not expose them in production until provider receipt verification, idempotent fulfillment, refunds/reversals, fraud controls, and sandbox-to-production tests are complete.
+
+Rewarded-ad network fulfillment is still disabled; the current `/api/economy/ad/reward` path is only a capped launch bonus and must not be advertised as a watched ad. Before enabling rewarded ads, integrate an ad provider with server-verifiable completion callbacks, replay protection, rate limits, and abuse monitoring. Client assertions alone must never grant Coins or Gems.
 
 ## Supabase Migration Gate
 

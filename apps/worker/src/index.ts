@@ -10,7 +10,7 @@ import { applyDisconnectGrace, parseSocketMessage } from "../../../server/src/ro
 import { markConnected, markDisconnected, nextAlarmAt, type DisconnectMap } from "../../../server/src/disconnect-tracker";
 import { discordRoomCode, generateRoomCode, normalizeRoomCode } from "./room-code";
 import { verifyTurnstileToken } from "./turnstile";
-import { bankrollReserveFor, type LanRoomSnapshot, type Seat, type TableConfig } from "@mahjong/shared-types";
+import { bankrollReserveFor, type CatalogItem, type LanRoomSnapshot, type Seat, type TableConfig } from "@mahjong/shared-types";
 
 /** Grace window before a disconnected human seat is converted to a bot. */
 const DISCONNECT_GRACE_MS = 30_000;
@@ -44,6 +44,10 @@ export interface Env {
   DEV_AUTH_BYPASS?: string;
   TURNSTILE_SECRET_KEY?: string;
   DISCORD_CLIENT_SECRET?: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
+  DISCORD_PREMIUM_SKU_IDS?: string;
+  STRIPE_SECRET_KEY?: string;
   RATE_LIMIT_DISABLED?: string;
 }
 
@@ -85,6 +89,7 @@ export default {
         authMode: authModeFor(env),
         economyMode: economyModeFor(env),
         turnstileMode: turnstileModeFor(env),
+        monetization: monetizationStatusFor(env),
       });
     }
 
@@ -103,6 +108,9 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/discord/token") {
       return handleDiscordTokenExchange(request, env);
+    }
+    if (request.method === "POST" && url.pathname === "/api/telegram/webhook") {
+      return handleTelegramWebhook(request, env);
     }
 
     const segments = url.pathname.split("/").filter(Boolean);
@@ -865,7 +873,9 @@ async function handleEconomyRequest(request: Request, segments: string[], env: E
     // The shop catalog is static config and safe to read unauthenticated.
     if (request.method === "GET" && segments[2] === "catalog") {
       const catalog = await createEconomyService().catalog();
-      return json(env.DEV_AUTH_BYPASS === "1" ? catalog : { ...catalog, gemPacks: [] });
+      const monetization = monetizationStatusFor(env);
+      const gemPacks = env.DEV_AUTH_BYPASS === "1" || monetization.enabledGemProviders.length > 0 ? catalog.gemPacks : [];
+      return json({ ...catalog, gemPacks, monetization });
     }
 
     const economyService = economyServiceFor(env);
@@ -906,6 +916,10 @@ async function handleEconomyRequest(request: Request, segments: string[], env: E
       return json(await economyService.buy(userId, requireString(body.itemId, "itemId")));
     }
 
+    if (request.method === "POST" && segments[2] === "purchase" && segments[3] === "telegram-stars" && segments[4] === "invoice") {
+      return createTelegramStarsInvoiceResponse(env, userId, requireString(body.packId, "packId"));
+    }
+
     if (request.method === "POST" && segments[2] === "purchase" && segments[3] === "verify") {
       return json({ error: "Store purchase verification is not enabled" }, 501);
     }
@@ -928,6 +942,176 @@ function requireString(value: unknown, field: string): string {
 
 
 
+interface MonetizationStatus {
+  telegramStars: boolean;
+  discordSkus: boolean;
+  stripeCheckout: boolean;
+  rewardedAds: false;
+  enabledGemProviders: string[];
+}
+
+function monetizationStatusFor(env: Env): MonetizationStatus {
+  const enabledGemProviders = [
+    ...(env.TELEGRAM_BOT_TOKEN?.trim() ? ["telegram-stars"] : []),
+    ...(env.DISCORD_PREMIUM_SKU_IDS?.trim() ? ["discord-skus"] : []),
+    ...(env.STRIPE_SECRET_KEY?.trim() ? ["stripe-checkout"] : []),
+  ];
+  return {
+    telegramStars: Boolean(env.TELEGRAM_BOT_TOKEN?.trim()),
+    discordSkus: Boolean(env.DISCORD_PREMIUM_SKU_IDS?.trim()),
+    stripeCheckout: Boolean(env.STRIPE_SECRET_KEY?.trim()),
+    rewardedAds: false,
+    enabledGemProviders,
+  };
+}
+
+type TelegramGemPack = CatalogItem & { gemGrant: number; telegramStarsPrice: number };
+
+async function gemPackFor(packId: string): Promise<TelegramGemPack> {
+  const catalog = await createEconomyService().catalog();
+  const pack = catalog.gemPacks.find((entry) => entry.id === packId);
+  if (!pack || pack.kind !== "gem-pack" || !pack.gemGrant || typeof pack.telegramStarsPrice !== "number") {
+    throw new Error("Gem pack not found");
+  }
+  return pack as TelegramGemPack;
+}
+
+async function createTelegramStarsInvoiceResponse(env: Env, userId: string, packId: string): Promise<Response> {
+  const botToken = env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!botToken) {
+    return json({ error: "Telegram Stars is not configured" }, 503);
+  }
+  const pack = await gemPackFor(packId);
+  const amount = pack.telegramStarsPrice;
+  if (!Number.isInteger(amount) || amount <= 0) {
+    return json({ error: "Gem pack is missing a Telegram Stars price" }, 400);
+  }
+
+  const payload = JSON.stringify({ v: 1, provider: "telegram-stars", userId, packId });
+  const response = await telegramBotApi(botToken, "createInvoiceLink", {
+    title: pack.title,
+    description: pack.description,
+    payload,
+    currency: "XTR",
+    provider_token: "",
+    prices: [{ label: pack.title, amount }],
+  });
+  if (!response.ok || typeof response.result !== "string") {
+    return json({ error: telegramError(response, "Telegram invoice creation failed") }, 502);
+  }
+  return json({ invoiceLink: response.result, packId, provider: "telegram-stars" });
+}
+
+async function handleTelegramWebhook(request: Request, env: Env): Promise<Response> {
+  const botToken = env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!botToken) {
+    return json({ error: "Telegram bot is not configured" }, 503);
+  }
+  const webhookSecret = env.TELEGRAM_WEBHOOK_SECRET?.trim();
+  if (!webhookSecret || request.headers.get("x-telegram-bot-api-secret-token") !== webhookSecret) {
+    return json({ error: "Telegram webhook is not authorized" }, 401);
+  }
+
+  const update = await readJson<TelegramUpdate>(request);
+  const checkout = update.pre_checkout_query;
+  if (checkout?.id) {
+    const validation = await validateTelegramInvoicePayload(checkout.invoice_payload, checkout.total_amount);
+    await telegramBotApi(botToken, "answerPreCheckoutQuery", validation.ok
+      ? { pre_checkout_query_id: checkout.id, ok: true }
+      : { pre_checkout_query_id: checkout.id, ok: false, error_message: validation.error });
+    return json({ ok: true });
+  }
+
+  const payment = update.message?.successful_payment;
+  if (payment) {
+    const payload = parseTelegramInvoicePayload(payment.invoice_payload);
+    if (!payload) {
+      return json({ error: "Invalid Telegram invoice payload" }, 400);
+    }
+    const pack = await gemPackFor(payload.packId);
+    if (pack.telegramStarsPrice !== payment.total_amount || payment.currency !== "XTR") {
+      return json({ error: "Telegram payment amount did not match the pack" }, 400);
+    }
+    await economyServiceFor(env).verifyPurchase(payload.userId, payload.packId, {
+      provider: "telegram-stars",
+      providerChargeId: payment.telegram_payment_charge_id,
+      totalAmount: payment.total_amount,
+      currency: payment.currency,
+      telegramUserId: update.message?.from?.id,
+    });
+    return json({ ok: true });
+  }
+
+  return json({ ok: true });
+}
+
+interface TelegramUpdate {
+  pre_checkout_query?: {
+    id?: string;
+    invoice_payload?: string;
+    total_amount?: number;
+  };
+  message?: {
+    from?: { id?: number };
+    successful_payment?: {
+      currency: string;
+      total_amount: number;
+      invoice_payload: string;
+      telegram_payment_charge_id: string;
+    };
+  };
+}
+
+interface TelegramApiResponse {
+  ok: boolean;
+  result?: unknown;
+  description?: string;
+}
+
+async function validateTelegramInvoicePayload(invoicePayload: unknown, totalAmount: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+  const payload = parseTelegramInvoicePayload(invoicePayload);
+  if (!payload) {
+    return { ok: false, error: "Invalid invoice payload" };
+  }
+  try {
+    const pack = await gemPackFor(payload.packId);
+    if (pack.telegramStarsPrice !== totalAmount) {
+      return { ok: false, error: "Invoice amount does not match pack" };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Gem pack not found" };
+  }
+}
+
+function parseTelegramInvoicePayload(value: unknown): { userId: string; packId: string } | null {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed = JSON.parse(value) as { provider?: unknown; userId?: unknown; packId?: unknown };
+    if (parsed.provider !== "telegram-stars" || typeof parsed.userId !== "string" || typeof parsed.packId !== "string") {
+      return null;
+    }
+    return { userId: parsed.userId, packId: parsed.packId };
+  } catch {
+    return null;
+  }
+}
+
+async function telegramBotApi(botToken: string, method: string, body: unknown): Promise<TelegramApiResponse> {
+  const response = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    return { ok: false, description: `Telegram API returned HTTP ${response.status}` };
+  }
+  return response.json() as Promise<TelegramApiResponse>;
+}
+
+function telegramError(response: TelegramApiResponse, fallback: string): string {
+  return typeof response.description === "string" && response.description ? response.description : fallback;
+}
 async function handleDiscordTokenExchange(request: Request, env: Pick<Env, "DISCORD_CLIENT_SECRET">): Promise<Response> {
   if (!env.DISCORD_CLIENT_SECRET) {
     return json({ error: "Discord OAuth is not configured" }, 503);

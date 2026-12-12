@@ -3,7 +3,7 @@ import { t } from "@mahjong/i18n";
 import { Gamepad2, Lock, Plus, Router, Send, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { bankrollReserveFor } from "@mahjong/shared-types";
-import type { LocaleCode, Profile, PublicTable, TableConfig } from "@mahjong/shared-types";
+import type { GameMode, LocaleCode, Profile, PublicTable, TableConfig } from "@mahjong/shared-types";
 import type { DiscordActivityState } from "../discord/discordActivity";
 import type { TelegramMiniAppState } from "../telegram/telegramMiniApp";
 import { defaultTableConfig } from "../mock/mockData";
@@ -18,6 +18,7 @@ export function PlayTablesHub({
   profile,
   telegramMiniApp,
   tables,
+  onlineAuthMessage,
   onCreate,
   onDiscordRoom,
   onDiscordSignIn,
@@ -31,14 +32,16 @@ export function PlayTablesHub({
   profile: Profile;
   telegramMiniApp: TelegramMiniAppState;
   tables: PublicTable[];
+  onlineAuthMessage: string | null;
   onCreate: () => void;
-  onDiscordRoom: (displayName: string, turnstileToken: string) => void;
+  onDiscordRoom: (displayName: string, turnstileToken: string, config: TableConfig) => void;
   onDiscordSignIn: () => void;
-  onFriendHost: (displayName: string, turnstileToken: string) => void;
+  onFriendHost: (displayName: string, turnstileToken: string, config: TableConfig) => void;
   onFriendJoin: (roomCode: string, displayName: string) => void;
   onJoin: (config: TableConfig) => void;
 }) {
   const [displayName, setDisplayName] = useState(profile.displayName);
+  const [quickConfig, setQuickConfig] = useState<TableConfig>(defaultTableConfig);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [joinCode, setJoinCode] = useState(() =>
@@ -58,17 +61,27 @@ export function PlayTablesHub({
 
   function hostFriendRoom() {
     const token = consumeTurnstileToken();
-    if (token !== null) onFriendHost(safeName, token);
+    if (token !== null) onFriendHost(safeName, token, quickConfig);
   }
 
   function openDiscordRoom() {
     const token = consumeTurnstileToken();
-    if (token !== null) onDiscordRoom(safeName, token);
+    if (token !== null) onDiscordRoom(safeName, token, quickConfig);
   }
 
   useEffect(() => {
     setDisplayName(profile.displayName);
   }, [profile.displayName]);
+
+  function updateQuickMode(mode: GameMode) {
+    setQuickConfig({
+      ...defaultTableConfig,
+      mode,
+      tableType: "friendly",
+      privacy: "private",
+      buyIn: 0,
+    });
+  }
 
   return (
     <div className="screen">
@@ -138,7 +151,27 @@ export function PlayTablesHub({
               {t(locale, "play.joinFriendRoom")}
             </Button>
           </div>
+          <div className="quick-room-rules">
+            <span>Rules</span>
+            <div className="segmented-control segmented-control-compact">
+              {([
+                ["3-fan", "3 Fan"],
+                ["1-fan", "1 Fan"],
+                ["riichi", "Riichi"],
+              ] as Array<[GameMode, string]>).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  className={quickConfig.mode === mode ? "selected" : ""}
+                  type="button"
+                  onClick={() => updateQuickMode(mode)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
           <p className="friend-room-note">{lanWebUrl ? `${t(locale, "play.friendUrl")} ${lanWebUrl}` : t(locale, "play.friendRoomHint")}</p>
+          {onlineAuthMessage ? <p className="friend-room-warning">{onlineAuthMessage}</p> : null}
         </TableCard>
 
         <TableCard
@@ -170,6 +203,7 @@ export function PlayTablesHub({
                 : t(locale, "play.discordLaunchHint")}
             </span>
           </div>
+          {onlineAuthMessage ? <p className="friend-room-warning">{onlineAuthMessage}</p> : null}
           {discordActivity.error ? <p className="friend-room-warning">{discordActivity.error}</p> : null}
         </TableCard>
 

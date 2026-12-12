@@ -311,9 +311,12 @@ function drawBoard(
 ) {
   runtime.layer.removeChildren();
 
+  runtime.layer.addChild(roundedRect(runtime, 0, 0, layout.viewport.width, layout.viewport.height, 0, 0x071f19, 0.96, 0x071f19, 0));
   const background = runtime.pixi.Sprite.from(pixiTableSkinPath);
-  background.width = layout.viewport.width;
-  background.height = layout.viewport.height;
+  background.x = layout.stage.x;
+  background.y = layout.stage.y;
+  background.width = layout.stage.width;
+  background.height = layout.stage.height;
   runtime.layer.addChild(background);
 
   runtime.layer.addChild(roundedRect(runtime, layout.table.x, layout.table.y, layout.table.width, layout.table.height, 10, 0x08281e, 0.08, 0xd4af37, 0.18));

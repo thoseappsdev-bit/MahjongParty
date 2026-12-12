@@ -14,9 +14,19 @@ Manual dashboard steps:
 
 Current implementation:
 
-- `apps/web/src/telegram/telegramMiniApp.ts` detects `window.Telegram.WebApp`, calls `ready()`/`expand()`, applies dark host colors, and reads the launch display name.
-- The lobby shows a Telegram launch status card.
+- `apps/web/src/telegram/telegramMiniApp.ts` detects `window.Telegram.WebApp`, calls `ready()`/`expand()`, applies dark host colors, opens Telegram invoices, and reads the launch display name.
+- The Worker creates Telegram Stars invoice links at `/api/economy/purchase/telegram-stars/invoice` when `TELEGRAM_BOT_TOKEN` is configured.
+- Telegram successful-payment webhooks grant Gems through the service-role-only `service_grant_verified_purchase` RPC, keyed by Telegram charge id to avoid double grants.
 - Wallets, rooms, and economy mutations still use Supabase JWT identity.
+
+Webhook setup:
+
+```powershell
+$secret = "<random-long-secret>"
+npx wrangler secret put TELEGRAM_WEBHOOK_SECRET --name mahjong-party
+# Paste the same secret value when prompted above, then set the Telegram webhook:
+curl.exe "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook?url=https://<your-host>/api/telegram/webhook&secret_token=$secret"
+```
 
 ## Discord Activity
 
@@ -40,5 +50,5 @@ For this launch build:
 
 - Lucky Draw is a capped server roll.
 - Bonus Coins are a capped launch bonus, not a verified rewarded-ad callback.
-- Gem packs are visible but disabled in the shop until Telegram Stars, Discord SKU, or Stripe receipt verification is added.
+- Gem packs are enabled in the shop when Telegram Stars is configured. Discord SKU and Stripe purchase buttons remain hidden/disabled until their provider verification is implemented.
 - Coin packs and cosmetics can still be bought with existing Gems.
